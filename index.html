@@ -1,0 +1,764 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>VOX PRO – WSOLA + Historial + Frases fijas</title>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      color: #fff;
+      padding: 22px;
+      max-width: 1100px;
+      margin: 0 auto;
+
+      background:
+        linear-gradient(rgba(0,0,0,0.65), rgba(0,0,0,0.65)),
+        url("img/David_surf.jpg") center / cover no-repeat fixed;
+    }
+
+    h1 { font-size:20px; margin:0 0 12px; }
+
+    .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:10px 0; }
+
+    button, select, input[type="range"] { font-size:16px; padding:12px 16px; }
+
+    button {
+      border:0;
+      border-radius:14px;
+      cursor:pointer;
+      background: linear-gradient(135deg, #2d72ff, #1b4fd8);
+      color:#fff;
+    }
+    button.alt { background: rgba(255,255,255,0.18); }
+    button.small { padding:10px 12px; font-size:15px; }
+    button.recording { background: linear-gradient(135deg, #ff4d4d, #c62828); }
+    button.active { outline:2px solid #fff; }
+    button:disabled { opacity:0.6; cursor:not-allowed; }
+
+    .card {
+      border:1px solid rgba(255,255,255,0.18);
+      border-radius:16px;
+      padding:16px;
+      margin-top:12px;
+      background: rgba(0,0,0,0.65);
+      backdrop-filter: blur(6px);
+    }
+
+    #status { min-height: 110px; white-space:pre-wrap; line-height:1.35; }
+
+    audio { width:100%; margin-top:10px; }
+
+    .meter { height:10px; background:#222; border-radius:999px; overflow:hidden; width:320px; }
+    .bar { height:100%; width:0%; background:#fff; }
+
+    .muted { opacity:.75; font-size:13px; line-height:1.4; }
+    .pill { border:1px solid rgba(255,255,255,0.25); border-radius:999px; padding:8px 10px; }
+
+    table { width:100%; border-collapse: collapse; margin-top:8px; }
+    th, td { border-bottom:1px solid rgba(255,255,255,0.15); padding:10px; text-align:left; vertical-align: middle; }
+
+    .grid { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+    @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+
+    .sep { height:1px; background: rgba(255,255,255,0.15); margin:12px 0; }
+    a { color:#7fb0ff; }
+  </style>
+</head>
+
+<body>
+
+<h1>VOX PRO: WSOLA + Perfiles + Repetir + Historial + Frases fijas</h1>
+
+<div class="row">
+  <button id="recBtn">Grabar</button>
+  <button id="repeatBtn" class="alt" disabled>Repetir última frase</button>
+  <button id="clearHistBtn" class="alt">Borrar historial</button>
+
+  <label>Velocidad (solo VOX/manual):</label>
+  <select id="speed">
+    <option value="1">x1</option>
+    <option value="1.5">x1.5</option>
+    <option value="2" selected>x2</option>
+    <option value="2.5">x2.5</option>
+    <option value="3">x3</option>
+  </select>
+
+  <label class="pill">
+    <input type="checkbox" id="autoPlay" checked />
+    Auto-reproducir
+  </label>
+
+  <label class="pill">
+    <input type="checkbox" id="vox" />
+    VOX (manos libres)
+  </label>
+
+  <label class="pill">
+    <input type="checkbox" id="fixedMode" />
+    Modo frases fijas
+  </label>
+</div>
+
+<div class="row" id="profiles">
+  <span class="muted">Entorno:</span>
+  <button class="alt small active" data-profile="casa">Casa</button>
+  <button class="alt small" data-profile="calle">Calle</button>
+  <button class="alt small" data-profile="bar">Bar</button>
+  <button class="alt small" data-profile="viento">Viento</button>
+</div>
+<div class="muted" id="profileInfo"></div>
+
+<div class="row">
+  <div class="muted">Nivel micrófono:</div>
+  <div class="meter"><div class="bar" id="bar"></div></div>
+  <div class="muted" id="rmsTxt">0.000</div>
+</div>
+
+<div class="row">
+  <label class="muted">Calidad WSOLA</label>
+  <input id="quality" type="range" min="2048" max="8192" step="1024" value="4096" />
+  <span class="muted" id="qTxt">4096</span>
+
+  <label class="muted">Umbral VOX</label>
+  <input id="thr" type="range" min="0.01" max="0.25" step="0.005" value="0.05" />
+  <span class="muted" id="thrTxt">0.05</span>
+
+  <label class="muted">Silencio para parar (ms)</label>
+  <input id="sil" type="range" min="300" max="2500" step="50" value="900" />
+  <span class="muted" id="silTxt">900</span>
+
+  <label class="muted">Pre-roll (ms)</label>
+  <input id="pre" type="range" min="0" max="1500" step="50" value="500" />
+  <span class="muted" id="preTxt">500</span>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <div id="status">Listo. Manual o VOX. En “Frases fijas”, los botones hablan sin acelerar.</div>
+    <audio id="player" controls></audio>
+    <div class="muted" id="dlWrap"></div>
+  </div>
+
+  <div class="card">
+    <div class="muted"><b>Historial (máx. 5)</b> — se sobrescribe automáticamente.</div>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Origen</th>
+          <th>Duración</th>
+          <th>Velocidad</th>
+          <th>Acciones</th>
+        </tr>
+      </thead>
+      <tbody id="hist"></tbody>
+    </table>
+
+    <div class="sep"></div>
+
+    <div class="muted"><b>Frases fijas</b> (sin acelerar)</div>
+    <div class="row" id="fixedButtons"></div>
+    <div class="muted" style="margin-top:8px;">
+      Si alguna frase suena rara, podemos forzar una voz concreta del sistema.
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ---------- UI ----------
+  const recBtn = document.getElementById("recBtn");
+  const repeatBtn = document.getElementById("repeatBtn");
+  const clearHistBtn = document.getElementById("clearHistBtn");
+  const speedSel = document.getElementById("speed");
+  const autoPlay = document.getElementById("autoPlay");
+  const voxChk = document.getElementById("vox");
+  const fixedModeChk = document.getElementById("fixedMode");
+  const profiles = document.getElementById("profiles");
+  const profileInfo = document.getElementById("profileInfo");
+
+  const quality = document.getElementById("quality");
+  const qTxt = document.getElementById("qTxt");
+  const thr = document.getElementById("thr");
+  const thrTxt = document.getElementById("thrTxt");
+  const sil = document.getElementById("sil");
+  const silTxt = document.getElementById("silTxt");
+  const pre = document.getElementById("pre");
+  const preTxt = document.getElementById("preTxt");
+
+  const statusEl = document.getElementById("status");
+  const player = document.getElementById("player");
+  const dlWrap = document.getElementById("dlWrap");
+  const bar = document.getElementById("bar");
+  const rmsTxt = document.getElementById("rmsTxt");
+
+  const histBody = document.getElementById("hist");
+  const fixedButtons = document.getElementById("fixedButtons");
+
+  function setStatus(t){ statusEl.textContent=t; }
+  function append(t){ statusEl.textContent += "\n" + t; }
+
+  // ==========================
+  // Frases fijas (sin acelerar) - TUS FRASES TAL CUAL
+  // ==========================
+  const FIXED_PHRASES = [
+    { label: "Redios Faime casu", text: "Rediós, Faimé casú" } ,
+    { label: "Tu tas chiflau", text: "Tu tas chiflau" } ,
+    { label: "Patatina", text: "Faltate una patatina pál kilo " } ,
+    { label: "Entendistemé", text: "¿Entendistemé?" },
+    { label: "Apretame aquí", text: "Cristencio, Apretame aquí" } ,
+    { label: "Comida", text: "Hay que facer la comida, que esto nun ye un hotel" } ,
+    { label: "Más despacio", text: "Por favor, más despacio." },
+    { label: "Limpiar, casa", text: "A limpiar la casa, majo." },
+    { label: "Sí", text: "Sí." },
+    { label: "No", text: "No." }
+  ];
+
+  // ---------- Perfiles ----------
+  const PROFILES = {
+    casa:   { thr:0.045, sil:850,  pre:500, hp:120, note:"Casa: más sensible y rápido." },
+    calle:  { thr:0.070, sil:1200, pre:650, hp:160, note:"Calle: evita disparos por ruido y no corta fácil." },
+    bar:    { thr:0.095, sil:1400, pre:750, hp:200, note:"Bar: más duro con el ambiente (umbral alto)." },
+    viento: { thr:0.110, sil:1600, pre:800, hp:240, note:"Viento: filtra retumbes y exige voz clara." }
+  };
+  let currentProfile = "casa";
+
+  // ---------- Audio graph ----------
+  let stream=null, audioCtx=null, source=null, analyser=null, processor=null;
+  let highpass=null, compressor=null, gain0=null;
+  let rafId=null;
+
+  // Recording
+  let recording=false;
+  let buffers=[];
+  let sampleRate=44100;
+
+  // Pre-roll ring
+  let ring=[];
+  let ringSamples=0;
+  let ringMaxSamples=0;
+
+  // VOX
+  let voxActive=false;
+  let inSpeech=false;
+  let silenceStart=null;
+
+  // Playback URL
+  let lastUrl=null;
+
+  // Historial
+  const HISTORY_MAX = 5;
+  const history = []; // {source, blob, url, seconds, speed}
+
+  // Última frase
+  let lastBlob = null;
+  let lastSpeed = 2;
+
+  // ---------- Helpers ----------
+  function secureOk(){
+    return window.isSecureContext || location.hostname==="localhost" || location.hostname==="127.0.0.1";
+  }
+
+  function stopAllPlayback(){
+    try { player.pause(); player.currentTime = 0; } catch {}
+    try { speechSynthesis.cancel(); } catch {}
+  }
+
+  // Frases fijas: TTS sin acelerar
+  function speakFixed(text){
+    stopAllPlayback();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "es-ES";
+    u.rate = 1;   // SIN acelerar
+    u.pitch = 1;
+    speechSynthesis.speak(u);
+    append(`Frase fija: "${text}" (sin acelerar)`);
+  }
+
+  function renderFixedButtons(){
+    fixedButtons.innerHTML = "";
+    FIXED_PHRASES.forEach(p => {
+      const b = document.createElement("button");
+      b.className = "alt small";
+      b.textContent = p.label;
+      b.addEventListener("click", () => speakFixed(p.text));
+      fixedButtons.appendChild(b);
+    });
+  }
+
+  async function initAudio(){
+    if(!navigator.mediaDevices?.getUserMedia) throw new Error("Navegador sin micrófono.");
+    if(!secureOk()) throw new Error("Abrir en http://localhost o https.");
+
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation:true, noiseSuppression:true, autoGainControl:true }
+    });
+
+    audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+    sampleRate = audioCtx.sampleRate;
+
+    source = audioCtx.createMediaStreamSource(stream);
+
+    // Pasa-altos
+    highpass = audioCtx.createBiquadFilter();
+    highpass.type = "highpass";
+    highpass.frequency.value = PROFILES[currentProfile].hp;
+
+    // Compresor
+    compressor = audioCtx.createDynamicsCompressor();
+    compressor.threshold.value = -24;
+    compressor.knee.value = 30;
+    compressor.ratio.value = 6;
+    compressor.attack.value = 0.003;
+    compressor.release.value = 0.25;
+
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+
+    // Captura PCM
+    processor = audioCtx.createScriptProcessor(4096, 1, 1);
+    processor.onaudioprocess = (e) => {
+      const input = e.inputBuffer.getChannelData(0);
+      pushToRing(input);
+      if (recording) buffers.push(new Float32Array(input));
+    };
+
+    // Silencio a salida
+    gain0 = audioCtx.createGain();
+    gain0.gain.value = 0;
+
+    source.connect(highpass);
+    highpass.connect(compressor);
+    compressor.connect(analyser);
+    analyser.connect(processor);
+    processor.connect(gain0);
+    gain0.connect(audioCtx.destination);
+
+    ringMaxSamples = Math.floor(sampleRate * (parseInt(pre.value,10) / 1000));
+    startMeterAndVoxLoop();
+    applyProfile(currentProfile);
+  }
+
+  function pushToRing(floatChunk){
+    if (ringMaxSamples <= 0) return;
+    ring.push(new Float32Array(floatChunk));
+    ringSamples += floatChunk.length;
+    while (ringSamples > ringMaxSamples && ring.length > 0){
+      const rm = ring.shift();
+      ringSamples -= rm.length;
+    }
+  }
+
+  function getRingCopy(){
+    return ring.map(x => new Float32Array(x));
+  }
+
+  function flatten(chunks){
+    let len=0;
+    for(const c of chunks) len += c.length;
+    const out=new Float32Array(len);
+    let off=0;
+    for(const c of chunks){ out.set(c, off); off += c.length; }
+    return out;
+  }
+
+  // ===== WSOLA time-stretch (sin cambiar tono) =====
+  function timeStretchWSOLA(input,factor,windowSize=4096){
+    if(factor===1) return input;
+
+    const hopA=Math.floor(windowSize/4);
+    const hopS=Math.max(1,Math.floor(hopA/factor));
+    const search=Math.floor(hopA/2);
+
+    const win=new Float32Array(windowSize);
+    for(let i=0;i<windowSize;i++){
+      win[i]=0.5*(1-Math.cos(2*Math.PI*i/(windowSize-1)));
+    }
+
+    const outLen=Math.max(windowSize,Math.floor(input.length/factor)+windowSize);
+    const out=new Float32Array(outLen);
+    const norm=new Float32Array(outLen);
+
+    function corr(a,b){
+      let n=0,da=0,db=0;
+      for(let i=0;i<windowSize;i++){
+        const x=input[a+i], y=input[b+i];
+        n+=x*y; da+=x*x; db+=y*y;
+      }
+      return n/(Math.sqrt(da*db)+1e-9);
+    }
+
+    let inPos=0, outPos=0;
+
+    for(let i=0;i<windowSize;i++){
+      out[i]+=input[i]*win[i];
+      norm[i]+=win[i];
+    }
+    inPos+=hopA; outPos+=hopS;
+
+    while(inPos+windowSize<input.length && outPos+windowSize<outLen){
+      let bestLag=0, best=-1e9;
+      for(let lag=-search; lag<=search; lag++){
+        const cand=inPos+lag;
+        if(cand<0||cand+windowSize>=input.length) continue;
+        const c=corr(inPos-hopA, cand);
+        if(c>best){ best=c; bestLag=lag; }
+      }
+      const pos=inPos+bestLag;
+      for(let i=0;i<windowSize;i++){
+        out[outPos+i]+=input[pos+i]*win[i];
+        norm[outPos+i]+=win[i];
+      }
+      inPos+=hopA;
+      outPos+=hopS;
+    }
+
+    for(let i=0;i<out.length;i++){
+      if(norm[i]>1e-6) out[i]/=norm[i];
+    }
+    return out.slice(0, outPos+windowSize);
+  }
+
+  function floatToPCM(f){
+    const o=new Int16Array(f.length);
+    for(let i=0;i<f.length;i++){
+      let s=Math.max(-1,Math.min(1,f[i]));
+      o[i]=s<0?s*0x8000:s*0x7fff;
+    }
+    return o;
+  }
+
+  function writeWav(pcm,sr){
+    const buf=new ArrayBuffer(44+pcm.length*2);
+    const v=new DataView(buf);
+    const ws=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
+    ws(0,"RIFF");
+    v.setUint32(4,36+pcm.length*2,true);
+    ws(8,"WAVE");
+    ws(12,"fmt ");
+    v.setUint32(16,16,true);
+    v.setUint16(20,1,true);
+    v.setUint16(22,1,true);
+    v.setUint32(24,sr,true);
+    v.setUint32(28,sr*2,true);
+    v.setUint16(32,2,true);
+    v.setUint16(34,16,true);
+    ws(36,"data");
+    v.setUint32(40,pcm.length*2,true);
+    let o=44;
+    for(let i=0;i<pcm.length;i++,o+=2) v.setInt16(o,pcm[i],true);
+    return new Blob([v],{type:"audio/wav"});
+  }
+
+  async function playBlob(blob, factor){
+    stopAllPlayback();
+
+    if(lastUrl) URL.revokeObjectURL(lastUrl);
+    lastUrl = URL.createObjectURL(blob);
+
+    player.src = lastUrl;
+    player.playbackRate = 1;
+    player.currentTime = 0;
+
+    dlWrap.innerHTML = `Descargar WAV: <a href="${lastUrl}" download="grabacion.wav">grabacion.wav</a>`;
+
+    if(autoPlay.checked){
+      try { await player.play(); } catch {}
+    }
+    append(`Reproducción lista a x${factor} (sin cambio de tono).`);
+  }
+
+  // ---------- Historial ----------
+  function pushHistory(item){
+    while (history.length >= HISTORY_MAX){
+      const old = history.pop();
+      if (old?.url) URL.revokeObjectURL(old.url);
+    }
+    const url = URL.createObjectURL(item.blob);
+    history.unshift({ ...item, url });
+    renderHistory();
+  }
+
+  function clearHistory(){
+    for (const h of history){
+      if (h?.url) URL.revokeObjectURL(h.url);
+    }
+    history.splice(0);
+    renderHistory();
+    setStatus("Historial borrado.");
+  }
+
+  function renderHistory(){
+    histBody.innerHTML = "";
+    history.forEach((h, idx) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${idx+1}</td>
+        <td>${h.source}</td>
+        <td>${h.seconds.toFixed(2)} s</td>
+        <td>x${h.speed}</td>
+        <td>
+          <button class="alt small" data-act="play" data-idx="${idx}">Reproducir</button>
+          <a href="${h.url}" download="grabacion_${idx+1}.wav" class="muted">Descargar</a>
+        </td>
+      `;
+      histBody.appendChild(tr);
+    });
+  }
+
+  histBody.addEventListener("click", async (e) => {
+    const btn = e.target.closest("button[data-act]");
+    if (!btn) return;
+    const idx = parseInt(btn.dataset.idx, 10);
+    const item = history[idx];
+    if (!item) return;
+    setStatus(`Historial: reproduciendo #${idx+1} (${item.source}) a x${item.speed}...`);
+    await playBlob(item.blob, item.speed);
+  });
+
+  // ---------- Repetir última ----------
+  repeatBtn.addEventListener("click", async () => {
+    if (!lastBlob) return;
+    setStatus(`Repitiendo última frase a x${lastSpeed}...`);
+    await playBlob(lastBlob, lastSpeed);
+  });
+
+  // ---------- VOX loop ----------
+  function startMeterAndVoxLoop(){
+    const data = new Uint8Array(analyser.frequencyBinCount);
+
+    const tick = () => {
+      analyser.getByteTimeDomainData(data);
+
+      let sum=0;
+      for(let i=0;i<data.length;i++){
+        const v=(data[i]-128)/128;
+        sum += v*v;
+      }
+      const rms = Math.sqrt(sum / data.length);
+      rmsTxt.textContent = rms.toFixed(3);
+      bar.style.width = Math.min(100, rms*250) + "%";
+
+      if (voxActive && !fixedModeChk.checked) voxLogic(rms);
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    cancelAnimationFrame(rafId);
+    tick();
+  }
+
+  function voxLogic(rms){
+    const threshold = parseFloat(thr.value);
+    const silenceLimit = parseInt(sil.value,10);
+    const now = performance.now();
+
+    if (!inSpeech){
+      if (rms >= threshold){
+        inSpeech = true;
+        silenceStart = null;
+
+        buffers = getRingCopy();
+        recording = true;
+
+        recBtn.classList.add("recording");
+        recBtn.textContent = "Grabando (VOX)…";
+        setStatus(`VOX: detectada voz, grabando... (perfil ${currentProfile.toUpperCase()})`);
+      }
+      return;
+    }
+
+    if (rms < threshold){
+      if (silenceStart === null) silenceStart = now;
+      if (now - silenceStart >= silenceLimit){
+        recording = false;
+        inSpeech = false;
+        silenceStart = null;
+
+        recBtn.classList.remove("recording");
+        recBtn.textContent = "Grabar";
+        finalize("VOX");
+      }
+    } else {
+      silenceStart = null;
+    }
+  }
+
+  async function finalize(sourceLabel){
+    setStatus(`${sourceLabel}: procesando...`);
+    const raw = flatten(buffers);
+    const sec = raw.length / sampleRate;
+
+    if (sec < 0.3){
+      setStatus(`${sourceLabel}: audio demasiado corto. Ajusta umbral/silencio.`);
+      return;
+    }
+
+    const factor = parseFloat(speedSel.value);
+    const win = parseInt(quality.value,10);
+
+    const processed = timeStretchWSOLA(raw, factor, win);
+    const wav = writeWav(floatToPCM(processed), sampleRate);
+    const outSec = processed.length / sampleRate;
+
+    lastBlob = wav;
+    lastSpeed = factor;
+    repeatBtn.disabled = false;
+
+    pushHistory({ source: sourceLabel, blob: wav, seconds: outSec, speed: factor });
+
+    setStatus(`${sourceLabel}: listo. Duración ${outSec.toFixed(2)} s (antes ${sec.toFixed(2)} s).`);
+    await playBlob(wav, factor);
+  }
+
+  // ---------- Manual ----------
+  async function startManual(){
+    buffers=[];
+    recording=true;
+    recBtn.classList.add("recording");
+    recBtn.textContent="Parar";
+    setStatus("Grabando (manual)...");
+  }
+
+  async function stopManual(){
+    recording=false;
+    recBtn.classList.remove("recording");
+    recBtn.textContent="Grabar";
+    await finalize("Manual");
+  }
+
+  // ---------- Perfiles ----------
+  function applyProfile(name){
+    const p = PROFILES[name] || PROFILES.casa;
+    currentProfile = name;
+
+    thr.value = p.thr.toFixed(3);
+    sil.value = String(p.sil);
+    pre.value = String(p.pre);
+
+    thrTxt.textContent = thr.value;
+    silTxt.textContent = sil.value;
+    preTxt.textContent = pre.value;
+
+    if (audioCtx){
+      ringMaxSamples = Math.floor(sampleRate * (parseInt(pre.value,10) / 1000));
+      ring = [];
+      ringSamples = 0;
+      if (highpass) highpass.frequency.value = p.hp;
+    }
+
+    [...profiles.querySelectorAll("button[data-profile]")].forEach(b=>{
+      b.classList.toggle("active", b.dataset.profile===name);
+    });
+
+    profileInfo.textContent = `Perfil: ${name.toUpperCase()} — ${p.note} (Pasa-altos ${p.hp} Hz)`;
+  }
+
+  // ---------- UI wiring ----------
+  qTxt.textContent = quality.value;
+  thrTxt.textContent = thr.value;
+  silTxt.textContent = sil.value;
+  preTxt.textContent = pre.value;
+
+  quality.oninput = () => qTxt.textContent = quality.value;
+  thr.oninput = () => thrTxt.textContent = thr.value;
+  sil.oninput = () => silTxt.textContent = sil.value;
+  pre.oninput = () => {
+    preTxt.textContent = pre.value;
+    if (audioCtx){
+      ringMaxSamples = Math.floor(sampleRate * (parseInt(pre.value,10) / 1000));
+      ring = [];
+      ringSamples = 0;
+    }
+  };
+
+  profiles.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-profile]");
+    if (!btn) return;
+    applyProfile(btn.dataset.profile);
+    setStatus(`Perfil cambiado a ${btn.dataset.profile.toUpperCase()}.`);
+  });
+
+  voxChk.onchange = () => {
+    voxActive = voxChk.checked;
+    inSpeech = false;
+    silenceStart = null;
+
+    if (voxActive){
+      setStatus(`VOX activado (${currentProfile.toUpperCase()}): habla para iniciar; silencio detiene.`);
+      recording = false;
+      recBtn.classList.remove("recording");
+      recBtn.textContent = "Grabar";
+    } else {
+      setStatus("VOX desactivado.");
+    }
+  };
+
+  fixedModeChk.onchange = () => {
+    stopAllPlayback();
+    if (fixedModeChk.checked){
+      voxChk.checked = false;
+      voxActive = false;
+      inSpeech = false;
+      recording = false;
+      recBtn.classList.remove("recording");
+      recBtn.textContent = "Grabar";
+      setStatus("Modo frases fijas activado. Pulsa botones para hablar (sin acelerar).");
+    } else {
+      setStatus("Modo frases fijas desactivado. Manual/VOX disponibles.");
+    }
+  };
+
+  clearHistBtn.addEventListener("click", clearHistory);
+
+  recBtn.onclick = async () => {
+    try {
+      if (!audioCtx){
+        setStatus("Iniciando micrófono...");
+        await initAudio();
+        setStatus("Listo.");
+      }
+
+      if (fixedModeChk.checked){
+        setStatus("Modo frases fijas activo. Desactívalo para grabar.");
+        return;
+      }
+
+      if (voxActive){
+        // salida rápida: desactiva VOX
+        voxChk.checked = false;
+        voxActive = false;
+        inSpeech = false;
+        recording = false;
+        recBtn.classList.remove("recording");
+        recBtn.textContent = "Grabar";
+        setStatus("VOX desactivado (manual disponible).");
+        return;
+      }
+
+      if (!recording) await startManual();
+      else await stopManual();
+    } catch (e){
+      setStatus("ERROR:\n" + (e?.message || e));
+    }
+  };
+
+  // ---------- Start ----------
+  applyProfile("casa");
+  renderHistory();
+  renderFixedButtons();
+})();
+</script>
+
+</body>
+</html>
+
+
+
+
+
+
+
+
